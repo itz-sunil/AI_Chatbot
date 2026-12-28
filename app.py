@@ -20,26 +20,33 @@ st.markdown("""
 
 .main-title {
     text-align: center;
-    color: #263b63;
     font-size: 38px;
     font-weight: bold;
+    color: #263b63;
+    padding-top: 15px;
 }
 
 .subtitle {
     text-align: center;
     color: #64748b;
+    font-size: 16px;
     margin-bottom: 25px;
 }
 
 .stChatMessage {
     border-radius: 12px;
+    padding: 12px;
 }
 
 .stButton button {
     border-radius: 8px;
+    width: 100%;
+    font-weight: bold;
 }
+
 </style>
 """, unsafe_allow_html=True)
+
 
 # Database connection
 conn = sqlite3.connect(
@@ -60,12 +67,14 @@ CREATE TABLE IF NOT EXISTS messages (
 
 conn.commit()
 
+
 # Session management
 if "session_id" not in st.session_state:
     st.session_state.session_id = str(uuid.uuid4())
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
+
 
 # Application heading
 st.markdown(
@@ -74,11 +83,12 @@ st.markdown(
 )
 
 st.markdown(
-    '<div class="subtitle">Ask anything and get AI-powered answers.</div>',
+    '<div class="subtitle">Your intelligent AI assistant. Ask me anything!</div>',
     unsafe_allow_html=True
 )
 
 st.divider()
+
 
 # Gemini API configuration
 api_key = st.secrets.get("GEMINI_API_KEY", "")
@@ -90,18 +100,15 @@ if api_key:
         client = genai.Client(api_key=api_key)
     except Exception as error:
         st.error(f"API configuration error: {error}")
-else:
-    st.warning(
-        "Gemini API key is not configured. "
-        "Add GEMINI_API_KEY in Streamlit Secrets."
-    )
+
 
 # Display chat history
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# Clear conversation
+
+# Clear chat button
 if st.button("Clear Chat"):
     st.session_state.messages = []
 
@@ -113,11 +120,14 @@ if st.button("Clear Chat"):
     conn.commit()
     st.rerun()
 
-# User input
+
+# Chat input
 user_input = st.chat_input("Type your message here...")
+
 
 if user_input:
 
+    # Save user message
     st.session_state.messages.append({
         "role": "user",
         "content": user_input
@@ -136,6 +146,8 @@ if user_input:
     with st.chat_message("user"):
         st.markdown(user_input)
 
+
+    # Generate AI response
     if client is not None:
 
         with st.chat_message("assistant"):
@@ -154,7 +166,9 @@ if user_input:
 
                         conversation.append({
                             "role": role,
-                            "parts": [{"text": msg["content"]}]
+                            "parts": [
+                                {"text": msg["content"]}
+                            ]
                         })
 
                     response = client.models.generate_content(
@@ -169,6 +183,7 @@ if user_input:
 
                     st.markdown(answer)
 
+                    # Save assistant response
                     st.session_state.messages.append({
                         "role": "assistant",
                         "content": answer
@@ -190,11 +205,13 @@ if user_input:
                     conn.commit()
 
                 except Exception as error:
-                    st.error(f"Error generating response: {error}")
+                    st.error(f"AI response error: {error}")
 
     else:
-        st.info("Please configure your Gemini API key to start chatting.")
+        st.warning(
+            "Gemini API key is missing. "
+            "Please configure GEMINI_API_KEY in Streamlit Secrets."
+        )
+
 
 conn.close()
-
-   
