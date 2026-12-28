@@ -17,25 +17,36 @@ st.markdown("""
 .stApp {
     background-color: #f4f7fb;
 }
+
 .main-title {
     text-align: center;
     color: #263b63;
     font-size: 38px;
     font-weight: bold;
 }
+
 .subtitle {
     text-align: center;
     color: #64748b;
     margin-bottom: 25px;
 }
+
 .stChatMessage {
     border-radius: 12px;
+}
+
+.stButton button {
+    border-radius: 8px;
 }
 </style>
 """, unsafe_allow_html=True)
 
-# Database setup
-conn = sqlite3.connect("chat_history.db", check_same_thread=False)
+# Database connection
+conn = sqlite3.connect(
+    "chat_history.db",
+    check_same_thread=False
+)
+
 cursor = conn.cursor()
 
 cursor.execute("""
@@ -46,74 +57,105 @@ CREATE TABLE IF NOT EXISTS messages (
     message TEXT
 )
 """)
+
 conn.commit()
 
-# Session setup
+# Session management
 if "session_id" not in st.session_state:
     st.session_state.session_id = str(uuid.uuid4())
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# Header
-st.markdown('<div class="main-title">AI Chatbot</div>',
-            unsafe_allow_html=True)
+# Application heading
+st.markdown(
+    '<div class="main-title">AI Chatbot</div>',
+    unsafe_allow_html=True
+)
+
 st.markdown(
     '<div class="subtitle">Ask anything and get AI-powered answers.</div>',
     unsafe_allow_html=True
 )
 
-# API client
-try:
-    client = genai.Client(
-        api_key=st.secrets["GEMINI_API_KEY"]
-    )
-except Exception:
-    client = None
+st.divider()
 
-# Display previous messages
+# Gemini API configuration
+api_key = st.secrets.get("GEMINI_API_KEY", "")
+
+client = None
+
+if api_key:
+    try:
+        client = genai.Client(api_key=api_key)
+    except Exception as error:
+        st.error(f"API configuration error: {error}")
+else:
+    st.warning(
+        "Gemini API key is not configured. "
+        "Add GEMINI_API_KEY in Streamlit Secrets."
+    )
+
+# Display chat history
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# Clear chat
+# Clear conversation
 if st.button("Clear Chat"):
     st.session_state.messages = []
+
     cursor.execute(
         "DELETE FROM messages WHERE session_id = ?",
         (st.session_state.session_id,)
     )
+
     conn.commit()
     st.rerun()
 
-# Chat input
+# User input
 user_input = st.chat_input("Type your message here...")
 
 if user_input:
+
     st.session_state.messages.append({
         "role": "user",
         "content": user_input
     })
 
     cursor.execute(
-        "INSERT INTO messages (session_id, role, message) VALUES (?, ?, ?)",
+        """
+        INSERT INTO messages (session_id, role, message)
+        VALUES (?, ?, ?)
+        """,
         (st.session_state.session_id, "user", user_input)
     )
+
     conn.commit()
 
     with st.chat_message("user"):
         st.markdown(user_input)
 
-    if client is None:
-        st.error("Gemini API key is missing. Please configure it.")
-    else:
+    if client is not None:
+
         with st.chat_message("assistant"):
+
             with st.spinner("Thinking..."):
+
                 try:
-                    conversation = ""
+                    conversation = []
+
                     for msg in st.session_state.messages:
-                        role = "User" if msg["role"] == "user" else "Assistant"
-                        conversation += f"{role}: {msg['content']}\n"
+                        role = (
+                            "user"
+                            if msg["role"] == "user"
+                            else "model"
+                        )
+
+                        conversation.append({
+                            "role": role,
+                            "parts": [{"text": msg["content"]}]
+                        })
 
                     response = client.models.generate_content(
                         model="gemini-2.5-flash",
@@ -121,6 +163,10 @@ if user_input:
                     )
 
                     answer = response.text
+
+                    if not answer:
+                        answer = "Sorry, I couldn't generate a response."
+
                     st.markdown(answer)
 
                     st.session_state.messages.append({
@@ -129,15 +175,26 @@ if user_input:
                     })
 
                     cursor.execute(
-                        """INSERT INTO messages
+                        """
+                        INSERT INTO messages
                         (session_id, role, message)
-                        VALUES (?, ?, ?)""",
-                        (st.session_state.session_id,
-                         "assistant", answer)
+                        VALUES (?, ?, ?)
+                        """,
+                        (
+                            st.session_state.session_id,
+                            "assistant",
+                            answer
+                        )
                     )
+
                     conn.commit()
 
-                except Exception as e:
-                    st.error(f"Something went wrong: {e}")
+                except Exception as error:
+                    st.error(f"Error generating response: {error}")
+
+    else:
+        st.info("Please configure your Gemini API key to start chatting.")
 
 conn.close()
+
+   
